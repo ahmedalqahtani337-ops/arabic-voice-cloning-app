@@ -1,7 +1,11 @@
 package com.example.myapplication.ui.screens
 
+import android.content.Context
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -14,8 +18,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -32,6 +36,7 @@ fun VoiceCloningStudioScreen(
     onCloneSuccess: () -> Unit,
     onBackClick: () -> Unit
 ) {
+    val context = LocalContext.current
     val isRecording by viewModel.recorderManager.isRecording.collectAsState()
     val amplitude by viewModel.recorderManager.amplitude.collectAsState()
     val isPlaying by viewModel.playerManager.isPlaying.collectAsState()
@@ -42,6 +47,22 @@ fun VoiceCloningStudioScreen(
     var selectedAccent by remember { mutableStateOf("عربي فصيح") }
     var selectedGender by remember { mutableStateOf("رجل") }
     var description by remember { mutableStateOf("") }
+    var isImportedFile by remember { mutableStateOf(false) }
+
+    val audioPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        uri?.let { selectedUri ->
+            val file = copyUriToCacheFile(context, selectedUri)
+            if (file != null) {
+                recordedFile = file
+                isImportedFile = true
+                Toast.makeText(context, "تم رفع الملف الصوتي بنجاح ✓", Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(context, "فشل قراءة الملف الصوتي", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     val sampleTexts = listOf(
         "شجرة الحكمة أصل النقاء، واللسان العربي الموحد ينطق بالبيان والجمال في كل مكان.",
@@ -99,12 +120,12 @@ fun VoiceCloningStudioScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "خطوات استنساخ النبرة",
+                            text = "طرق استنساخ النبرة الصوتية",
                             fontWeight = FontWeight.Bold,
                             fontSize = 16.sp
                         )
                         Text(
-                            text = "اقرأ النص العربي بصوت واضح لمده 5-10 ثواني، ثم اضغط حفظ لإنشاء نموذج نبرة جديد.",
+                            text = "سجّل صوتك مباشرة من الميكروفون، أو ارفع ملفاً صوتياً جاهزاً بملف (MP3/WAV/M4A) لاستنساخه.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -127,7 +148,7 @@ fun VoiceCloningStudioScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "النص الموصى بقراءته للتسجيل:",
+                            text = "النص الموصى بقراءته عند التسجيل:",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
                             color = MaterialTheme.colorScheme.primary
@@ -165,23 +186,27 @@ fun VoiceCloningStudioScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Big Record Button
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier.size(100.dp)
+            // Big Record Button & Upload File Option Row
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
             ) {
+                // Mic Button
                 Surface(
                     shape = CircleShape,
                     color = if (isRecording) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                     shadowElevation = 8.dp,
-                    modifier = Modifier.size(80.dp)
+                    modifier = Modifier.size(76.dp)
                 ) {
                     IconButton(
                         onClick = {
                             if (isRecording) {
                                 recordedFile = viewModel.stopRecording()
+                                isImportedFile = false
                             } else {
                                 recordedFile = null
+                                isImportedFile = false
                                 viewModel.startRecording()
                             }
                         }
@@ -190,19 +215,35 @@ fun VoiceCloningStudioScreen(
                             imageVector = if (isRecording) Icons.Default.Stop else Icons.Default.Mic,
                             contentDescription = if (isRecording) "إيقاف" else "تسجيل",
                             tint = Color.White,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(34.dp)
                         )
                     }
                 }
+
+                Spacer(modifier = Modifier.width(20.dp))
+
+                // File Upload Button
+                OutlinedButton(
+                    onClick = {
+                        audioPickerLauncher.launch("audio/*")
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+                ) {
+                    Icon(Icons.Default.UploadFile, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("رفع ملف صوتي", fontWeight = FontWeight.Bold)
+                }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = if (isRecording) "جاري التسجيل... اضغط لإيقاف العينة"
-                else if (recordedFile != null) "تم التقاط العينة بنجاح ✓"
-                else "اضغط على الميكروفون لبدء التسجيل",
-                fontSize = 14.sp,
+                else if (recordedFile != null && isImportedFile) "تم اختيار الملف الصوتي الجاهز بنجاح ✓"
+                else if (recordedFile != null) "تم التقاط العينة المباشرة بنجاح ✓"
+                else "سجّل مباشرة من الميكروفون أو ارفع ملف صوتي جاهز",
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isRecording) MaterialTheme.colorScheme.error
                 else if (recordedFile != null) MaterialTheme.colorScheme.primary
@@ -224,7 +265,7 @@ fun VoiceCloningStudioScreen(
                         contentDescription = null
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isPlaying) "إيقاف الاستماع" else "استماع للعينة المأخوذة")
+                    Text(if (isPlaying) "إيقاف الاستماع" else "استماع للعينة المحددة")
                 }
             }
 
@@ -340,5 +381,20 @@ fun VoiceCloningStudioScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+}
+
+private fun copyUriToCacheFile(context: Context, uri: Uri): File? {
+    return try {
+        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+        val cacheDir = File(context.cacheDir, "audio_imports").apply { if (!exists()) mkdirs() }
+        val destFile = File(cacheDir, "imported_${System.currentTimeMillis()}.mp4")
+        destFile.outputStream().use { outputStream ->
+            inputStream.copyTo(outputStream)
+        }
+        destFile
+    } catch (e: Exception) {
+        e.printStackTrace()
+        null
     }
 }
