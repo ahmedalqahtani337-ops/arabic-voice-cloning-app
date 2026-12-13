@@ -1,8 +1,13 @@
 package com.example.myapplication.ui.screens
 
+import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +49,9 @@ fun VoiceSynthesizerScreen(
     var speed by remember { mutableStateOf(selectedVoice?.speed ?: 1.0f) }
     var stability by remember { mutableStateOf(selectedVoice?.stability ?: 0.75f) }
     var showApiSettings by remember { mutableStateOf(false) }
+
+    var showDownloadDialog by remember { mutableStateOf(false) }
+    var downloadFileName by remember { mutableStateOf("") }
 
     val quickSamples = listOf(
         "أهلاً بكم في تطبيق محاكاة واستنساخ الأصوات العربية.",
@@ -230,7 +238,7 @@ fun VoiceSynthesizerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("حدة الصوت (Pitch):", fontSize = 12.sp)
-                        Text("${String.format("%.2f", pitch)}x", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("${String.format(java.util.Locale.US, "%.2f", pitch)}x", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Slider(
                         value = pitch,
@@ -245,7 +253,7 @@ fun VoiceSynthesizerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("سرعة النطق (Speed):", fontSize = 12.sp)
-                        Text("${String.format("%.2f", speed)}x", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("${String.format(java.util.Locale.US, "%.2f", speed)}x", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     Slider(
                         value = speed,
@@ -315,28 +323,42 @@ fun VoiceSynthesizerScreen(
                         ) {
                             Text("الصوت المولّد بالنبرة الحالية ✓", fontWeight = FontWeight.Bold, fontSize = 15.sp)
 
-                            IconButton(
-                                onClick = {
-                                    file?.let { audioFile ->
-                                        try {
-                                            val uri = FileProvider.getUriForFile(
-                                                context,
-                                                "${context.packageName}.fileprovider",
-                                                audioFile
-                                            )
-                                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                                type = "audio/*"
-                                                putExtra(Intent.EXTRA_STREAM, uri)
-                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            Row {
+                                // Download Button
+                                IconButton(
+                                    onClick = {
+                                        val voiceNameTag = selectedVoice?.name?.replace(" ", "_") ?: "عربي"
+                                        downloadFileName = "مقطع_صوتي_${voiceNameTag}_${System.currentTimeMillis() % 10000}"
+                                        showDownloadDialog = true
+                                    }
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = "تنزيل", tint = MaterialTheme.colorScheme.primary)
+                                }
+
+                                // Share Button
+                                IconButton(
+                                    onClick = {
+                                        file?.let { audioFile ->
+                                            try {
+                                                val uri = FileProvider.getUriForFile(
+                                                    context,
+                                                    "${context.packageName}.fileprovider",
+                                                    audioFile
+                                                )
+                                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                                    type = "audio/*"
+                                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                }
+                                                context.startActivity(Intent.createChooser(shareIntent, "مشاركة المقطع الصوتي"))
+                                            } catch (e: Exception) {
+                                                e.printStackTrace()
                                             }
-                                            context.startActivity(Intent.createChooser(shareIntent, "مشاركة المقطع الصوتي"))
-                                        } catch (e: Exception) {
-                                            e.printStackTrace()
                                         }
                                     }
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = "مشاركة", tint = MaterialTheme.colorScheme.primary)
                                 }
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = "مشاركة", tint = MaterialTheme.colorScheme.primary)
                             }
                         }
 
@@ -388,5 +410,97 @@ fun VoiceSynthesizerScreen(
 
             Spacer(modifier = Modifier.height(32.dp))
         }
+    }
+
+    // Download Dialog with customizable file name
+    if (showDownloadDialog) {
+        val file = (synthesisState as? SynthesisState.Success)?.audioFile
+        AlertDialog(
+            onDismissRequest = { showDownloadDialog = false },
+            icon = { Icon(Icons.Default.Download, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+            title = { Text("تنزيل المقطع الصوتي", fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    Text(
+                        text = "أدخل اسم الملف لحفظ الصوت في مجلد التنزيلات (Downloads):",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = downloadFileName,
+                        onValueChange = { downloadFileName = it },
+                        label = { Text("اسم الملف") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDownloadDialog = false
+                        file?.let { audioFile ->
+                            val success = saveAudioToPublicDownloads(context, audioFile, downloadFileName)
+                            if (success) {
+                                Toast.makeText(context, "تم حفظ الصوت بنجاح في مجلد التنزيلات (Downloads) ✓", Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(context, "حدث خطأ أثناء حفظ الملف الصوتي", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("تنزيل وحفظ")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDownloadDialog = false }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+}
+
+private fun saveAudioToPublicDownloads(context: Context, sourceFile: File, userFileName: String): Boolean {
+    val cleanName = if (userFileName.isBlank()) "arabic_voice_clip" else userFileName.trim()
+    val finalFileName = if (cleanName.endsWith(".wav") || cleanName.endsWith(".mp3") || cleanName.endsWith(".m4a")) {
+        cleanName
+    } else {
+        "$cleanName.mp3"
+    }
+
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, finalFileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, "audio/mpeg")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                resolver.openOutputStream(uri)?.use { outputStream ->
+                    sourceFile.inputStream().use { inputStream ->
+                        inputStream.copyTo(outputStream)
+                    }
+                }
+                true
+            } else false
+        } else {
+            @Suppress("DEPRECATION")
+            val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloadsDir.exists()) downloadsDir.mkdirs()
+            val destFile = File(downloadsDir, finalFileName)
+            sourceFile.copyTo(destFile, overwrite = true)
+            true
+        }
+    } catch (e: Exception) {
+        e.printStackTrace()
+        false
     }
 }
